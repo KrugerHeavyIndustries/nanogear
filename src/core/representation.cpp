@@ -23,6 +23,7 @@
 
 #include "representation.h"
 
+#include <algorithm>
 #include <iterator>
 
 using nanogear::ByteArray;

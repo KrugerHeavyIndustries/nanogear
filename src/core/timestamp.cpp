@@ -21,7 +21,7 @@
 #undef min
 #undef max
 #include <limits>
-#if defined(__APPLE__)
+#if defined(__unix__) || defined(__APPLE__)
 #include <time.h>
 #include <unistd.h>
 #if defined(POCO_VXWORKS)

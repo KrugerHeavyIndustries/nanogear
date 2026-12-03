@@ -24,6 +24,8 @@
 
 #include "method.h"
 
+#include <algorithm>
+
 // Inizialize constants
 const Method Method::CONNECT("CONNECT", "Used with a proxy that can dynamically switch to being "
         "a tunnel");

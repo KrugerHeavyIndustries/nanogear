@@ -29,7 +29,7 @@
 #include <preference.h>
 #include <preferencelist.h>
 #include <mimetype.h>
-#include <locale.h>
+#include <nanogearlocale.h>
 #include <textcodec.h>
 
 /**! 

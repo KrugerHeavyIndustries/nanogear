@@ -13,7 +13,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include <locale.h>
+#include <nanogearlocale.h>
 #include <mimetype.h>
 #include <preferencelist.h>
 #include <textcodec.h>

@@ -26,7 +26,7 @@
 
 #include "mimetype.h"
 #include "preferencelist.h"
-#include "locale.h"
+#include "nanogearlocale.h"
 #include "textcodec.h"
 
 using std::string;

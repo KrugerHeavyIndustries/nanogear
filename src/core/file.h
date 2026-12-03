@@ -39,7 +39,7 @@
 #include "Poco/File_WIN32.h"
 #elif defined(POCO_VXWORKS)
 #include "Poco/File_VX.h"
-#elif defined(__APPLE__)
+#elif defined(__unix__) || defined(__APPLE__)
 #include "fileunix.h"
 #else
 #include "Poco/File_VMS.h"
