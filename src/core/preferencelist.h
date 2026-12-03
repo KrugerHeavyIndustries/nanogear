@@ -24,6 +24,7 @@
 #ifndef PREFERENCELIST_H
 #define PREFERENCELIST_H
 
+#include <algorithm>
 #include <map>
 #include <vector>
 

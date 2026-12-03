@@ -35,7 +35,7 @@
 #include "File_WIN32.cpp"
 #elif defined(POCO_VXWORKS)
 #include "File_VX.cpp"
-#elif defined(__APPLE__)
+#elif defined(__unix__) || defined(__APPLE__)
 #include "fileunix.cpp"
 #else
 #include "File_VMS.cpp"

@@ -21,7 +21,7 @@
 #include "DirectoryIterator_WIN32U.cpp"
 #elif defined(POCO_OS_FAMILY_WINDOWS)
 #include "DirectoryIterator_WIN32.cpp"
-#elif defined(__APPLE__)
+#elif defined(__unix__) || defined(__APPLE__)
 #include "directoryiteratorunix.cpp"
 #else
 #include "DirectoryIterator_VMS.cpp"

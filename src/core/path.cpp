@@ -12,7 +12,7 @@
 
 #if defined(POCO_OS_FAMILY_VMS)
 #include "Path_VMS.cpp"
-#elif defined(__APPLE__)
+#elif defined(__unix__) || defined(__APPLE__)
 #include "pathunix.cpp"
 #elif defined(POCO_OS_FAMILY_WINDOWS) && defined(POCO_WIN32_UTF8)
 #if defined(_WIN32_WCE)
@@ -191,7 +191,7 @@ Path& Path::assign(const char* path)
 
 std::string Path::toString() const
 {
-#if defined(__APPLE__)
+#if defined(__unix__) || defined(__APPLE__)
 	return buildUnix();
 #elif defined(POCO_OS_FAMILY_WINDOWS)
 	return buildWindows();
