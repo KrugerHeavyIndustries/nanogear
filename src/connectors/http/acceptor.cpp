@@ -12,12 +12,19 @@
 #include <cstdio>
 #include <cstring>
 
+#include <logger.h>
+
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 
 namespace nanogear::http
 {
+   namespace
+   {
+      nanogear::Logger& httpLog = nanogear::Log::get("nanogear.http");
+   }
+
    Acceptor::Acceptor(Reactor& reactor, Socket listener, NewConnection onConnection) :
       m_reactor(reactor),
       m_listener(std::move(listener)),
@@ -44,7 +51,7 @@ namespace nanogear::http
                return;
             if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
                // Level-triggered readiness would spin: pause accepting for a bit.
-               std::fprintf(stderr, "nanogear: accept: %s (pausing)\n", std::strerror(errno));
+               NG_LOG_ERROR(httpLog) << "accept: " << std::strerror(errno) << " (pausing new connections for 100ms)";
                m_reactor.modifyHandler(this, NoEvent);
                m_resumeTimer = m_reactor.scheduleTimer(std::chrono::milliseconds(100), [this] {
                   m_resumeTimer = 0;
@@ -52,7 +59,7 @@ namespace nanogear::http
                });
                return;
             }
-            std::fprintf(stderr, "nanogear: accept: %s\n", std::strerror(errno));
+            NG_LOG_ERROR(httpLog) << "accept: " << std::strerror(errno);
             return;
          }
 

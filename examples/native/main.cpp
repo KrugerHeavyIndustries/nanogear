@@ -11,6 +11,10 @@
  * instead of mongoose. Usage: native [port] [workerThreads]
  *
  * workerThreads defaults to 0: resource handlers run on the reactor thread.
+ *
+ * Logging is controlled with NANOGEAR_LOG, e.g.
+ *   NANOGEAR_LOG=debug ./native
+ *   NANOGEAR_LOG='info,nanogear.http.access=off' ./native
  */
 
 #include "application.h"
@@ -20,9 +24,9 @@
 #include "representation.h"
 #include "status.h"
 #include "router.h"
+#include "logger.h"
 #include <http/httpserver.h>
 
-#include <cstdio>
 #include <cstdlib>
 
 class RootResource : public Resource {
@@ -58,6 +62,8 @@ public:
     NativeApplication(int argc, char** argv) : Application(argc, argv) {}
 
     virtual Resource* createRoot() {
+        static nanogear::Logger& log = nanogear::Log::get("native.app");
+        NG_LOG_DEBUG(log) << "building the resource tree for a request";
         Router* router = new Router();
         router->attach("/", new RootResource());
         router->attach("/second", new SecondResource());
@@ -70,12 +76,6 @@ int main(int argc, char** argv) {
     int workers = argc > 2 ? std::atoi(argv[2]) : 0;
 
     NativeApplication app(argc, argv);
-    nanogear::http::HttpServer* server = nanogear::http::HttpServer_Create(port, workers > 0 ? workers : 0);
-    server->listen();
-    std::printf("Listening on http://localhost:%d/ (%s backend, %d worker threads)\n",
-                server->port(), server->reactor().backendName(), workers > 0 ? workers : 0);
-    std::fflush(stdout);
-
-    app.setServer(server);
+    app.setServer(nanogear::http::HttpServer_Create(port, workers > 0 ? workers : 0));
     return app.exec();
 }

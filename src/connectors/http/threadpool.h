@@ -9,8 +9,10 @@
 #ifndef NANOGEAR_HTTP_THREADPOOL_H
 #define NANOGEAR_HTTP_THREADPOOL_H
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -62,6 +64,9 @@ namespace nanogear::http
       /*! \return the number of tasks waiting for a worker */
       std::size_t queued() const;
 
+      /*! \return how many trySubmit() calls failed because the queue was full, ever */
+      std::uint64_t rejectedCount() const { return m_rejected.load(std::memory_order_relaxed); }
+
    private:
       void workerLoop();
 
@@ -70,6 +75,7 @@ namespace nanogear::http
       std::condition_variable m_available;
       std::deque<Task> m_queue;
       bool m_stopping = false;
+      std::atomic<std::uint64_t> m_rejected{0};
       std::vector<std::thread> m_threads;
    };
 }

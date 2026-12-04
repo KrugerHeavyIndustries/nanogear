@@ -13,6 +13,10 @@
 #include <ctime>
 #include <exception>
 
+#include <logger.h>
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -22,6 +26,23 @@ namespace nanogear::http
    {
       constexpr std::size_t kReadChunk = 16 * 1024;
       constexpr std::size_t kMaxReadPerEvent = 256 * 1024; // fairness between connections
+
+      nanogear::Logger& httpLog = nanogear::Log::get("nanogear.http");
+      nanogear::Logger& accessLog = nanogear::Log::get("nanogear.http.access");
+
+      std::string peerAddress(int fd)
+      {
+         sockaddr_storage addr{};
+         socklen_t len = sizeof(addr);
+         if (::getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) < 0)
+            return "-";
+         char buf[INET6_ADDRSTRLEN] = "-";
+         if (addr.ss_family == AF_INET)
+            ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(&addr)->sin_addr, buf, sizeof(buf));
+         else if (addr.ss_family == AF_INET6)
+            ::inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof(buf));
+         return buf;
+      }
 
       std::string httpDate()
       {
@@ -38,9 +59,11 @@ namespace nanogear::http
          try {
             return handler(request);
          } catch (const std::exception& e) {
-            std::fprintf(stderr, "nanogear: unhandled exception in request handler: %s\n", e.what());
+            NG_LOG_ERROR(httpLog) << "unhandled exception in request handler for " << request.method << ' '
+                              << request.target << ": " << e.what();
          } catch (...) {
-            std::fprintf(stderr, "nanogear: unhandled exception in request handler\n");
+            NG_LOG_ERROR(httpLog) << "unhandled non-standard exception in request handler for " << request.method
+                              << ' ' << request.target;
          }
          return HttpResponse(500, "Internal Server Error\n", "text/plain");
       }
@@ -56,10 +79,12 @@ namespace nanogear::http
       m_options(options),
       m_onClosed(std::move(onClosed)),
       m_pool(pool),
+      m_peer(peerAddress(m_fd)),
       m_parser(options.limits)
    {
       m_reactor.registerHandler(this, m_interest);
       armTimer(m_options.idleTimeout);
+      NG_LOG_DEBUG(httpLog) << "connection " << m_fd << " opened from " << m_peer;
    }
 
    HttpConnection::~HttpConnection()
@@ -82,6 +107,7 @@ namespace nanogear::http
          m_timer = 0;
       }
       m_reactor.removeHandler(this); // must precede close(2)
+      NG_LOG_DEBUG(httpLog) << "connection " << m_fd << " from " << m_peer << " closed";
       m_socket.close();
       if (m_onClosed)
          m_onClosed(this);
@@ -169,6 +195,8 @@ namespace nanogear::http
             break;
          }
          if (r == HttpRequestParser::Result::Error) {
+            NG_LOG_DEBUG(httpLog) << "rejecting request from " << m_peer << ": " << m_parser.errorStatus() << ' '
+                              << m_parser.errorMessage();
             queueError(m_parser.errorStatus(), m_parser.errorMessage());
             break;
          }
@@ -194,7 +222,15 @@ namespace nanogear::http
 
    void HttpConnection::dispatch(HttpRequest request)
    {
-      RequestInfo info{request.keepAlive(), request.versionMinor, request.method == "HEAD"};
+      RequestInfo info{request.keepAlive(), request.versionMinor, request.method == "HEAD",
+                       std::string(), std::string(), std::string(), std::string(),
+                       std::chrono::steady_clock::now()};
+      if (accessLog.enabled(nanogear::LogLevel::Info)) {
+         info.method = request.method;
+         info.target = request.target;
+         info.referer = request.header("Referer");
+         info.userAgent = request.header("User-Agent");
+      }
 
       if (!m_pool) {
          queueResponse(info, invokeHandler(m_handler, request));
@@ -260,9 +296,27 @@ namespace nanogear::http
          response.setHeader("Date", httpDate());
 
       m_out += response.serialize(1, 1, !info.head);
+      logAccess(info, response.status,
+                info.head || statusForbidsBody(response.status) ? 0 : response.body.size());
 
       if (!keepAlive)
          m_closeAfterWrite = true;
+   }
+
+   void HttpConnection::logAccess(const RequestInfo& info, int status, std::size_t bytes) const
+   {
+      if (!accessLog.enabled(nanogear::LogLevel::Info))
+         return;
+      double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - info.start).count();
+      char duration[32];
+      std::snprintf(duration, sizeof(duration), "%.3fms", ms);
+      auto quoted = [](const std::string& s) { return s.empty() ? std::string("\"-\"") : '"' + s + '"'; };
+      std::string request = info.method.empty()
+                               ? std::string("-")
+                               : info.method + ' ' + info.target + " HTTP/1." + std::to_string(info.versionMinor);
+      // Combined Log Format fields (minus the timestamp, which every record has) plus the duration.
+      NG_LOG_INFO(accessLog) << m_peer << " \"" << request << "\" " << status << ' ' << bytes << ' '
+                             << quoted(info.referer) << ' ' << quoted(info.userAgent) << ' ' << duration;
    }
 
    void HttpConnection::queueError(int status, const std::string& message)
@@ -271,6 +325,9 @@ namespace nanogear::http
       response.setHeader("Connection", "close");
       response.setHeader("Date", httpDate());
       m_out += response.serialize(1, 1, true);
+      RequestInfo info{false, 1, false, std::string(), std::string(), std::string(), std::string(),
+                       std::chrono::steady_clock::now()};
+      logAccess(info, status, response.body.size());
       m_closeAfterWrite = true;
    }
 

@@ -9,11 +9,18 @@
 #include "httpserver.h"
 #include "resourceadapter.h"
 
+#include <logger.h>
+
 #include <csignal>
 #include <vector>
 
 namespace nanogear::http
 {
+   namespace
+   {
+      nanogear::Logger& httpLog = nanogear::Log::get("nanogear.http");
+   }
+
    HttpServer::HttpServer(int port, ServerOptions options) :
       ::Server(port),
       m_options(std::move(options)),
@@ -51,7 +58,18 @@ namespace nanogear::http
 #endif
 #endif
       listen();
+      NG_LOG_INFO(httpLog) << "listening on " << m_options.host << ':' << port() << " (" << m_reactor.backendName()
+                       << " backend, "
+                       << (m_pool ? std::to_string(m_pool->threadCount()) + " worker threads"
+                                  : std::string("handlers on the reactor thread"))
+                       << ')';
+      scheduleOverloadReport();
       m_reactor.run();
+      if (m_overloadTimer) {
+         m_reactor.cancelTimer(m_overloadTimer);
+         m_overloadTimer = 0;
+      }
+      NG_LOG_INFO(httpLog) << "stopping: closing " << m_connections.size() << " connection(s)";
       closeAll();
    }
 
@@ -76,6 +94,23 @@ namespace nanogear::http
          return; // closeAll() owns the teardown
       // Called from inside the connection: destroy it once the stack unwinds.
       m_reactor.post([this, id] { m_connections.erase(id); });
+   }
+
+   void HttpServer::scheduleOverloadReport()
+   {
+      if (!m_pool)
+         return;
+      // One summary line per second at most, however many requests were shed.
+      m_overloadTimer = m_reactor.scheduleTimer(std::chrono::seconds(1), [this] {
+         std::uint64_t total = m_pool->rejectedCount();
+         if (total != m_reportedRejections) {
+            NG_LOG_WARN(httpLog) << "worker queue full: " << (total - m_reportedRejections)
+                                 << " request(s) answered 503 in the last second (" << m_pool->threadCount()
+                                 << " workers, at most " << m_options.maxQueuedRequests << " queued)";
+            m_reportedRejections = total;
+         }
+         scheduleOverloadReport();
+      });
    }
 
    void HttpServer::closeAll()

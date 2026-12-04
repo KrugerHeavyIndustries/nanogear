@@ -93,6 +93,58 @@ between requests needs its own synchronisation.
 
 Wraps the bundled mongoose C library: `#include <mongoose/mongoose_cpp.h>` and `nanogear::HTTPServer_Create()`.
 
+Logging
+------
+
+Nanogear has built-in, dependency-free logging (`#include <logger.h>`), used by the framework itself and available to applications.
+
+```cpp
+static nanogear::Logger& log = nanogear::Log::get("myapp.orders");
+
+NG_LOG_INFO(log) << "created order " << id << " for " << customer;
+NG_LOG_DEBUG(log) << "payload: " << dump(order);   // not evaluated unless debug is enabled for myapp.orders
+```
+
+Output looks like:
+
+```
+2026-12-04T10:24:24.224Z INFO  [nanogear.http.access] (T1) 127.0.0.1 "GET / HTTP/1.1" 200 68 "-" "curl/8.7.1" 0.325ms
+```
+
+**Levels and loggers.** Levels are `Trace`, `Debug`, `Info` (the default), `Warn`, `Error` and `Off`. Logger names form a
+dotted hierarchy: a level set on `nanogear.http` also applies to `nanogear.http.access`, unless that has its own.
+
+**Configuration.** Either in code or, with no code changes, through the `NANOGEAR_LOG` environment variable using the same syntax:
+
+```cpp
+nanogear::Log::configure("info,nanogear.http=debug,nanogear.http.access=off");
+```
+```bash
+NANOGEAR_LOG='warn,myapp=debug' ./myapp
+```
+
+**Sinks.** By default records go to stderr (coloured on a terminal). Replace or add destinations:
+
+```cpp
+nanogear::Log::setSink(std::make_shared<nanogear::FileSink>("/var/log/myapp.log"));  // reopen() after rotation
+nanogear::Log::addSink(std::make_shared<nanogear::CallbackSink>(
+    [](const nanogear::LogRecord& r, const std::string& line) { /* forward to syslog, spdlog, ... */ }));
+```
+
+`StreamSink` writes to any `std::ostream`, `MemorySink` captures records for tests, and every sink accepts a custom
+formatter (e.g. to emit JSON). Logging is thread-safe; sinks receive one record at a time.
+
+**Framework loggers.**
+
+| Logger | What it reports |
+|---|---|
+| `nanogear.http` | native server start/stop, handler exceptions (error), accept failures, overload summaries (warn); connections and rejected requests (debug) |
+| `nanogear.http.access` | one line per request, Combined Log Format fields plus duration |
+| `nanogear.router` | requests with no matching route (debug), matches (trace) |
+| `nanogear.mongoose` | mongoose server start and bind failures |
+
+To strip Trace/Debug statements from a release build entirely, compile with `-DNANOGEAR_LOG_COMPILE_LEVEL=2`.
+
 Running the tests
 ------
 

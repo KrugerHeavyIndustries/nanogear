@@ -11,8 +11,15 @@
 #include <cstdio>
 #include <exception>
 
+#include <logger.h>
+
 namespace nanogear::http
 {
+   namespace
+   {
+      nanogear::Logger& httpLog = nanogear::Log::get("nanogear.http");
+   }
+
    ThreadPool::ThreadPool(std::size_t threads, std::size_t maxQueued) :
       m_maxQueued(maxQueued)
    {
@@ -37,8 +44,12 @@ namespace nanogear::http
    {
       {
          std::lock_guard<std::mutex> lock(m_mutex);
-         if (m_stopping || (m_maxQueued != 0 && m_queue.size() >= m_maxQueued))
+         if (m_stopping)
             return false;
+         if (m_maxQueued != 0 && m_queue.size() >= m_maxQueued) {
+            m_rejected.fetch_add(1, std::memory_order_relaxed);
+            return false;
+         }
          m_queue.push_back(std::move(task));
       }
       m_available.notify_one();
@@ -82,9 +93,9 @@ namespace nanogear::http
          try {
             task();
          } catch (const std::exception& e) {
-            std::fprintf(stderr, "nanogear: exception escaped worker task: %s\n", e.what());
+            NG_LOG_ERROR(httpLog) << "exception escaped worker task: " << e.what();
          } catch (...) {
-            std::fprintf(stderr, "nanogear: exception escaped worker task\n");
+            NG_LOG_ERROR(httpLog) << "non-standard exception escaped worker task";
          }
       }
    }
