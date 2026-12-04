@@ -4,6 +4,8 @@ if (${WITH_TESTS})
         test_reactor.cpp
         test_server.cpp
         test_resourceadapter.cpp
+        test_threadpool.cpp
+        test_server_workers.cpp
     )
 
     target_link_libraries(nanogear_http_tests PRIVATE NanogearHTTPConnector doctest::doctest_with_main)

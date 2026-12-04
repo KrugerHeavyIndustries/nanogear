@@ -20,11 +20,17 @@ namespace nanogear::http
       m_reactor(m_options.backend),
       m_handler(&dispatchToApplication)
    {
+      if (m_options.workerThreads > 0)
+         m_pool = std::make_unique<ThreadPool>(m_options.workerThreads, m_options.maxQueuedRequests);
    }
 
    HttpServer::~HttpServer()
    {
       closeAll();
+      // Join workers before the reactor and handler they reference go away.
+      // Completions they post afterwards find their connection gone and are dropped.
+      if (m_pool)
+         m_pool->shutdown();
    }
 
    void HttpServer::listen()
@@ -60,7 +66,7 @@ namespace nanogear::http
       std::uint64_t id = m_nextConnectionId++;
       auto connection = std::make_unique<HttpConnection>(
          m_reactor, std::move(client), m_handler, m_options.connection,
-         [this, id](HttpConnection*) { onClosed(id); });
+         [this, id](HttpConnection*) { onClosed(id); }, m_pool.get());
       m_connections.emplace(id, std::move(connection));
    }
 

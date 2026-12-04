@@ -8,7 +8,9 @@
 
 /*
  * The "simple" example served by the native, reactor based HTTP connector
- * instead of mongoose. Usage: native [port]
+ * instead of mongoose. Usage: native [port] [workerThreads]
+ *
+ * workerThreads defaults to 0: resource handlers run on the reactor thread.
  */
 
 #include "application.h"
@@ -65,11 +67,13 @@ public:
 
 int main(int argc, char** argv) {
     int port = argc > 1 ? std::atoi(argv[1]) : 8080;
+    int workers = argc > 2 ? std::atoi(argv[2]) : 0;
 
     NativeApplication app(argc, argv);
-    nanogear::http::HttpServer* server = nanogear::http::HttpServer_Create(port);
+    nanogear::http::HttpServer* server = nanogear::http::HttpServer_Create(port, workers > 0 ? workers : 0);
     server->listen();
-    std::printf("Listening on http://localhost:%d/ (%s backend)\n", server->port(), server->reactor().backendName());
+    std::printf("Listening on http://localhost:%d/ (%s backend, %d worker threads)\n",
+                server->port(), server->reactor().backendName(), workers > 0 ? workers : 0);
     std::fflush(stdout);
 
     app.setServer(server);
