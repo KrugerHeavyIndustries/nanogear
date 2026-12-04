@@ -68,6 +68,27 @@ int main(int argc, char** argv) {
 Link against `NanogearHTTPConnector`. Use `nanogear::http::ServerOptions` to set the bind address, backend,
 timeouts and limits. See `examples/native`.
 
+#### Worker threads
+
+By default handlers run on the reactor thread, so one slow or blocking handler stalls every connection.
+Set `ServerOptions::workerThreads` (or pass it to `HttpServer_Create(port, workers)`) to run handlers on a
+thread pool instead:
+
+```cpp
+nanogear::http::ServerOptions options;
+options.workerThreads = std::thread::hardware_concurrency(); // more if handlers block on I/O
+options.maxQueuedRequests = 1024;                            // beyond this, answer 503 + Retry-After
+app.setServer(new nanogear::http::HttpServer(8080, options));
+```
+
+All socket I/O stays on the reactor thread; only the handler call moves to a worker, and its response
+is posted back to the reactor. Each connection has at most one request in flight, so pipelined responses
+stay in order, and parallelism comes from serving many connections at once.
+
+With workers enabled, `Application::createRoot()` and the resources it returns are called concurrently
+from several threads. A fresh resource tree per request (as in the examples) is safe; any state shared
+between requests needs its own synchronisation.
+
 ### Mongoose — `NanogearMongooseHTTPConnector`
 
 Wraps the bundled mongoose C library: `#include <mongoose/mongoose_cpp.h>` and `nanogear::HTTPServer_Create()`.

@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "eventhandler.h"
@@ -18,6 +19,7 @@
 #include "httpparser.h"
 #include "reactor.h"
 #include "socket.h"
+#include "threadpool.h"
 
 namespace nanogear::http
 {
@@ -34,10 +36,16 @@ namespace nanogear::http
     * \class HttpConnection
     * \brief Event handler for one HTTP/1.x client connection.
     *
-    * Reads and incrementally parses requests, invokes the RequestHandler
-    * synchronously on the reactor thread and writes responses, handling
-    * persistent connections, pipelining (responses in request order),
-    * 100-continue, write backpressure and idle timeouts.
+    * Reads and incrementally parses requests, invokes the RequestHandler and
+    * writes responses, handling persistent connections, pipelining (responses
+    * in request order), 100-continue, write backpressure and idle timeouts.
+    *
+    * Without a ThreadPool the handler runs synchronously on the reactor thread.
+    * With one, the handler runs on a worker and its response is posted back to
+    * the reactor thread; all connection state is only ever touched there. At
+    * most one request per connection is in flight, which keeps pipelined
+    * responses in order. If the pool's queue is full the request is answered
+    * with 503 Service Unavailable.
     *
     * Instances are owned by the HttpServer; when a connection closes it calls
     * the ClosedCallback, after which the owner must destroy it (deferred, as the
@@ -48,8 +56,13 @@ namespace nanogear::http
    public:
       using ClosedCallback = std::function<void(HttpConnection*)>;
 
+      /*!
+       * \param pool workers to run the handler on, or nullptr to run it inline.
+       *        handler and pool must outlive every task submitted to the pool.
+       */
       HttpConnection(Reactor& reactor, Socket socket, const RequestHandler& handler,
-                     const ConnectionOptions& options, ClosedCallback onClosed);
+                     const ConnectionOptions& options, ClosedCallback onClosed,
+                     ThreadPool* pool = nullptr);
       ~HttpConnection() override;
 
       int handle() const override { return m_fd; }
@@ -63,8 +76,18 @@ namespace nanogear::http
       bool isClosed() const { return m_closed; }
 
    private:
+      /*! What finishing a response needs to know about its request. */
+      struct RequestInfo
+      {
+         bool keepAlive;
+         int versionMinor;
+         bool head;
+      };
+
       void processInput();
       void dispatch(HttpRequest request);
+      void onHandlerComplete(const RequestInfo& info, HttpResponse response);
+      void queueResponse(const RequestInfo& info, HttpResponse response);
       void queueError(int status, const std::string& message);
       bool sendPending(); //!< false if the connection was closed
       void flush();
@@ -79,6 +102,12 @@ namespace nanogear::http
       const RequestHandler& m_handler;
       ConnectionOptions m_options;
       ClosedCallback m_onClosed;
+      ThreadPool* m_pool;
+
+      // Liveness token: workers hold a weak_ptr and the completion (which runs
+      // on the reactor thread, as does our destructor) drops the response if
+      // the connection is gone.
+      std::shared_ptr<char> m_alive = std::make_shared<char>();
 
       HttpRequestParser m_parser;
       std::string m_in;
@@ -93,6 +122,7 @@ namespace nanogear::http
       bool m_closeAfterWrite = false; //!< no more requests will be served
       bool m_lingering = false;       //!< write side shut down, draining input
       bool m_sentContinue = false;
+      bool m_inFlight = false;        //!< a request is being handled by a worker
    };
 }
 

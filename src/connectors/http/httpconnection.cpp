@@ -32,16 +32,30 @@ namespace nanogear::http
          std::strftime(buf, sizeof(buf), "%a, %d %b %Y %H:%M:%S GMT", &tm);
          return buf;
       }
+
+      HttpResponse invokeHandler(const RequestHandler& handler, const HttpRequest& request)
+      {
+         try {
+            return handler(request);
+         } catch (const std::exception& e) {
+            std::fprintf(stderr, "nanogear: unhandled exception in request handler: %s\n", e.what());
+         } catch (...) {
+            std::fprintf(stderr, "nanogear: unhandled exception in request handler\n");
+         }
+         return HttpResponse(500, "Internal Server Error\n", "text/plain");
+      }
    }
 
    HttpConnection::HttpConnection(Reactor& reactor, Socket socket, const RequestHandler& handler,
-                                  const ConnectionOptions& options, ClosedCallback onClosed) :
+                                  const ConnectionOptions& options, ClosedCallback onClosed,
+                                  ThreadPool* pool) :
       m_reactor(reactor),
       m_socket(std::move(socket)),
       m_fd(m_socket.fd()),
       m_handler(handler),
       m_options(options),
       m_onClosed(std::move(onClosed)),
+      m_pool(pool),
       m_parser(options.limits)
    {
       m_reactor.registerHandler(this, m_interest);
@@ -116,7 +130,7 @@ namespace nanogear::http
          return;
       }
 
-      if (!m_closeAfterWrite)
+      if (!m_closeAfterWrite && !m_inFlight)
          armTimer(m_options.idleTimeout);
       processInput();
    }
@@ -127,7 +141,7 @@ namespace nanogear::http
          return;
       flush();
       // Output drained: continue with any pipelined requests already buffered.
-      if (!m_closed && !hasPendingOutput() && !m_closeAfterWrite)
+      if (!m_closed && !hasPendingOutput() && !m_closeAfterWrite && !m_inFlight)
          processInput();
    }
 
@@ -135,7 +149,7 @@ namespace nanogear::http
    {
       bool needMore = false;
 
-      while (!m_closed && !m_closeAfterWrite) {
+      while (!m_closed && !m_closeAfterWrite && !m_inFlight) {
          // Stop parsing while a response can't be written out: this is our
          // backpressure (reading is also disabled, see updateInterest()).
          if (hasPendingOutput() && (!sendPending() || hasPendingOutput()))
@@ -180,21 +194,64 @@ namespace nanogear::http
 
    void HttpConnection::dispatch(HttpRequest request)
    {
-      HttpResponse response;
-      try {
-         response = m_handler(request);
-      } catch (const std::exception& e) {
-         std::fprintf(stderr, "nanogear: unhandled exception in request handler: %s\n", e.what());
-         response = HttpResponse(500, "Internal Server Error\n", "text/plain");
-      } catch (...) {
-         std::fprintf(stderr, "nanogear: unhandled exception in request handler\n");
-         response = HttpResponse(500, "Internal Server Error\n", "text/plain");
+      RequestInfo info{request.keepAlive(), request.versionMinor, request.method == "HEAD"};
+
+      if (!m_pool) {
+         queueResponse(info, invokeHandler(m_handler, request));
+         return;
       }
 
-      bool keepAlive = request.keepAlive() && !headerHasToken(response.headers, "Connection", "close");
+      // Hand the request to a worker. Only values and objects that outlive the
+      // pool (reactor, handler) are captured; `this` is used solely on the
+      // reactor thread after checking the liveness token.
+      Reactor& reactor = m_reactor;
+      const RequestHandler& handler = m_handler;
+      std::weak_ptr<char> alive = m_alive;
+      HttpConnection* self = this;
+
+      bool accepted = m_pool->trySubmit(
+         [&reactor, &handler, alive, self, info, request = std::move(request)]() {
+            HttpResponse response = invokeHandler(handler, request);
+            reactor.post([alive, self, info, response = std::move(response)]() mutable {
+               if (!alive.expired())
+                  self->onHandlerComplete(info, std::move(response));
+            });
+         });
+
+      if (!accepted) {
+         HttpResponse busy(503, "Service Unavailable: server is overloaded\n", "text/plain");
+         busy.setHeader("Retry-After", "1");
+         queueResponse(info, std::move(busy));
+         return;
+      }
+
+      // Neither read (backpressure: pipelined requests wait) nor time out
+      // while the handler runs; see updateInterest().
+      m_inFlight = true;
+      if (m_timer) {
+         m_reactor.cancelTimer(m_timer);
+         m_timer = 0;
+      }
+   }
+
+   void HttpConnection::onHandlerComplete(const RequestInfo& info, HttpResponse response)
+   {
+      m_inFlight = false;
+      if (m_closed)
+         return;
+      queueResponse(info, std::move(response));
+      if (!m_closeAfterWrite)
+         armTimer(m_options.idleTimeout);
+      // Writes the response and continues with any pipelined requests.
+      processInput();
+   }
+
+   void HttpConnection::queueResponse(const RequestInfo& info, HttpResponse response)
+   {
+      bool keepAlive = info.keepAlive && !headerHasToken(response.headers, "Connection", "close");
       if (!keepAlive)
          response.setHeader("Connection", "close");
-      else if (request.versionMinor == 0)
+      else if (info.versionMinor == 0)
          response.setHeader("Connection", "keep-alive");
       else
          response.headers.erase("Connection");
@@ -202,8 +259,7 @@ namespace nanogear::http
       if (response.headers.find("Date") == response.headers.end())
          response.setHeader("Date", httpDate());
 
-      bool includeBody = request.method != "HEAD";
-      m_out += response.serialize(1, 1, includeBody);
+      m_out += response.serialize(1, 1, !info.head);
 
       if (!keepAlive)
          m_closeAfterWrite = true;
@@ -274,7 +330,13 @@ namespace nanogear::http
    {
       if (m_closed)
          return;
-      unsigned wanted = (hasPendingOutput() && !m_lingering) ? WriteEvent : ReadEvent;
+      unsigned wanted;
+      if (m_inFlight)
+         wanted = NoEvent;
+      else if (hasPendingOutput() && !m_lingering)
+         wanted = WriteEvent;
+      else
+         wanted = ReadEvent;
       if (wanted != m_interest) {
          m_reactor.modifyHandler(this, wanted);
          m_interest = wanted;

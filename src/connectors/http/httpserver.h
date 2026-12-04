@@ -19,6 +19,7 @@
 #include "acceptor.h"
 #include "httpconnection.h"
 #include "reactor.h"
+#include "threadpool.h"
 
 namespace nanogear::http
 {
@@ -28,6 +29,21 @@ namespace nanogear::http
       int backlog = 128;
       Backend backend = Backend::Default;
       ConnectionOptions connection;
+
+      /*!
+       * Number of worker threads that run request handlers. 0 (the default)
+       * runs handlers inline on the reactor thread. Anything else requires
+       * handlers - Application::createRoot() and the resources it creates -
+       * to be thread-safe. std::thread::hardware_concurrency() is a sensible
+       * starting point for CPU bound handlers; use more for blocking I/O.
+       */
+      std::size_t workerThreads = 0;
+
+      /*!
+       * Requests allowed to wait for a free worker before new ones are
+       * answered with 503 Service Unavailable. 0 = unbounded.
+       */
+      std::size_t maxQueuedRequests = 1024;
    };
 
    /*!
@@ -35,8 +51,10 @@ namespace nanogear::http
     * \brief Native, reactor based HTTP/1.1 server connector.
     *
     * Runs a single-threaded Reactor: one Acceptor for the listening socket and
-    * one HttpConnection per client. Requests are handled on the reactor thread;
-    * by default they are dispatched to Application::instance()->createRoot().
+    * one HttpConnection per client. All socket I/O happens on the reactor
+    * thread. Request handlers run either inline on that thread or, when
+    * ServerOptions::workerThreads > 0, on a ThreadPool. By default requests
+    * are dispatched to Application::instance()->createRoot().
     *
     * \code
     *   app.setServer(nanogear::http::HttpServer_Create(8080));
@@ -49,7 +67,10 @@ namespace nanogear::http
       explicit HttpServer(int port = 8080, ServerOptions options = ServerOptions());
       ~HttpServer();
 
-      /*! Replace the default Application dispatcher (e.g. for embedding or tests). */
+      /*!
+       * Replace the default Application dispatcher (e.g. for embedding or
+       * tests). Call before start(). Must be thread-safe if workers are used.
+       */
       void setRequestHandler(RequestHandler handler) { m_handler = std::move(handler); }
 
       /*!
@@ -69,6 +90,9 @@ namespace nanogear::http
 
       std::size_t connectionCount() const { return m_connections.size(); }
 
+      /*! \return the worker pool, or nullptr when handlers run inline */
+      ThreadPool* threadPool() { return m_pool.get(); }
+
    private:
       void onConnection(Socket client);
       void onClosed(std::uint64_t id);
@@ -77,6 +101,9 @@ namespace nanogear::http
       ServerOptions m_options;
       Reactor m_reactor;
       RequestHandler m_handler;
+      // Declared after the reactor and handler that worker tasks reference, so
+      // it is destroyed (and its threads joined) before them.
+      std::unique_ptr<ThreadPool> m_pool;
       std::unique_ptr<Acceptor> m_acceptor;
       std::unordered_map<std::uint64_t, std::unique_ptr<HttpConnection>> m_connections;
       std::uint64_t m_nextConnectionId = 1;
@@ -84,7 +111,12 @@ namespace nanogear::http
    };
 
    /*! Factory mirroring the mongoose connector's HTTPServer_Create(). */
-   inline HttpServer* HttpServer_Create(int port = 8080) { return new HttpServer(port); }
+   inline HttpServer* HttpServer_Create(int port = 8080, std::size_t workerThreads = 0)
+   {
+      ServerOptions options;
+      options.workerThreads = workerThreads;
+      return new HttpServer(port, options);
+   }
 }
 
 #endif

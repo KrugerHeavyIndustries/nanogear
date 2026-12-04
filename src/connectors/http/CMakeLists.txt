@@ -8,6 +8,7 @@ set(nanogear_http_SRCS
     reactor.cpp
     resourceadapter.cpp
     socket.cpp
+    threadpool.cpp
 )
 
 add_library(NanogearHTTPConnector SHARED ${nanogear_http_SRCS})
