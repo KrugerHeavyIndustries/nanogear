@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+find_dependency(fmt)
+
+include("${CMAKE_CURRENT_LIST_DIR}/NanogearTargets.cmake")
+
+# Core and HTTP are always installed together.
+set(Nanogear_Core_FOUND TRUE)
+set(Nanogear_HTTP_FOUND TRUE)
+check_required_components(Nanogear)

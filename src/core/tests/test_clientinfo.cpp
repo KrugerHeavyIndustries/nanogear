@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include "clientinfo.h"
+#include <nanogear/clientinfo.h>
 
 TEST_CASE("ClientInfo stores accepted MIME types") {
     PreferenceList<MimeType> mimeTypes;

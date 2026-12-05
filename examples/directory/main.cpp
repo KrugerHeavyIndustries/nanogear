@@ -16,16 +16,16 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "application.h"
-#include "server.h"
+#include <nanogear/application.h>
+#include <nanogear/server.h>
 
-#include "router.h"
-#include "resource.h"
-#include "representation.h"
-#include "directoryresource.h"
-#include "status.h"
+#include <nanogear/router.h>
+#include <nanogear/resource.h>
+#include <nanogear/representation.h>
+#include <nanogear/directoryresource.h>
+#include <nanogear/status.h>
 
-#include <mongoose/mongoose_cpp.h>
+#include <nanogear/http/httpserver.h>
 
 using namespace nanogear;
 
@@ -42,7 +42,7 @@ public:
 
 int main(int argc, char** argv) {
     DirectoryApplication app(argc, argv);
-    app.setServer(HTTPServer_Create());
+    app.setServer(nanogear::http::HttpServer_Create());
     return app.exec();
 }
 

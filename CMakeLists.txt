@@ -1,10 +1,11 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.14)
 project(nanogear CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/modules")
 include(NanogearVersion)
+include(GNUInstallDirs)
 
 message(STATUS "This is Nanogear ${NANOGEAR_MAJOR}.${NANOGEAR_MINOR}.${NANOGEAR_PATCH}")
 
@@ -41,6 +42,7 @@ if (${WITH_TESTS})
         OVERRIDE_FIND_PACKAGE
     )
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
+    set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE) # test-only, never installed
     FetchContent_MakeAvailable(doctest)
     enable_testing()
 endif (${WITH_TESTS})
@@ -79,6 +81,31 @@ endif (${PEDANTIC})
 # Continue build
 #
 add_subdirectory(src)
+
+#
+# CMake package, so an installed Nanogear can be used with
+#   find_package(Nanogear REQUIRED COMPONENTS HTTP)
+#   target_link_libraries(myapp Nanogear::HTTP)
+#
+include(CMakePackageConfigHelpers)
+set(NANOGEAR_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/Nanogear)
+install(EXPORT NanogearTargets
+    NAMESPACE Nanogear::
+    DESTINATION ${NANOGEAR_CMAKE_DIR}
+)
+configure_package_config_file(cmake/NanogearConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/NanogearConfig.cmake
+    INSTALL_DESTINATION ${NANOGEAR_CMAKE_DIR}
+)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/NanogearConfigVersion.cmake
+    VERSION ${NANOGEAR_MAJOR}.${NANOGEAR_MINOR}.${NANOGEAR_PATCH}
+    COMPATIBILITY SameMinorVersion
+)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/NanogearConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/NanogearConfigVersion.cmake
+    DESTINATION ${NANOGEAR_CMAKE_DIR}
+)
 
 if (${WITH_EXAMPLES})
     add_subdirectory(examples)

@@ -38,13 +38,23 @@ open build/nanogear.xcodeproj
 
 Hack away
 
+### Using an installed Nanogear
 
-HTTP connectors
+Nanogear is two libraries: `Nanogear::Core` (resources, routing, representations, logging) and `Nanogear::HTTP`
+(the HTTP server, which brings in Core). After `cmake --install build`, use them from another CMake project with:
+
+```cmake
+find_package(Nanogear REQUIRED COMPONENTS HTTP)
+target_link_libraries(myapp Nanogear::HTTP)
+```
+
+Headers are included as `<nanogear/...>` and `<nanogear/http/...>`, both in the source tree and once installed.
+
+
+HTTP server
 ------
 
-Nanogear ships two server connectors; pick one when attaching a server to your `Application`.
-
-### Native (reactor based) — `NanogearHTTPConnector`
+### `Nanogear::HTTP`
 
 A dependency-free HTTP/1.1 server written in C++17 on POSIX sockets, built around the reactor pattern:
 
@@ -59,7 +69,7 @@ write backpressure, idle timeouts and request size limits, and rejects ambiguous
 request smuggling. Requests are handled on the reactor thread, so keep resource handlers non-blocking.
 
 ```cpp
-#include <http/httpserver.h>
+#include <nanogear/http/httpserver.h>
 
 int main(int argc, char** argv) {
     MyApplication app(argc, argv);
@@ -68,8 +78,8 @@ int main(int argc, char** argv) {
 }
 ```
 
-Link against `NanogearHTTPConnector`. Use `nanogear::http::ServerOptions` to set the bind address, backend,
-timeouts and limits. See `examples/native`.
+Link against `Nanogear::HTTP`. Use `nanogear::http::ServerOptions` to set the bind address, backend,
+timeouts and limits. See `examples/simple`.
 
 #### Worker threads
 
@@ -92,14 +102,10 @@ With workers enabled, `Application::createRoot()` and the resources it returns a
 from several threads. A fresh resource tree per request (as in the examples) is safe; any state shared
 between requests needs its own synchronisation.
 
-### Mongoose — `NanogearMongooseHTTPConnector`
-
-Wraps the bundled mongoose C library: `#include <mongoose/mongoose_cpp.h>` and `nanogear::HTTPServer_Create()`.
-
 Logging
 ------
 
-Nanogear has built-in logging (`#include <logger.h>`), used by the framework itself and available to applications.
+Nanogear has built-in logging (`#include <nanogear/logger.h>`), used by the framework itself and available to applications.
 Messages use [{fmt}](https://fmt.dev) positional formatting, the same syntax as C++20 `std::format`, and format strings
 are checked at compile time.
 
@@ -149,7 +155,6 @@ formatter (e.g. to emit JSON). Logging is thread-safe; sinks receive one record 
 | `nanogear.http` | native server start/stop, handler exceptions (error), accept failures, overload summaries (warn); connections and rejected requests (debug) |
 | `nanogear.http.access` | one line per request, Combined Log Format fields plus duration |
 | `nanogear.router` | requests with no matching route (debug), matches (trace) |
-| `nanogear.mongoose` | mongoose server start and bind failures |
 
 To strip Trace/Debug statements from a release build entirely, compile with `-DNANOGEAR_LOG_COMPILE_LEVEL=2`.
 

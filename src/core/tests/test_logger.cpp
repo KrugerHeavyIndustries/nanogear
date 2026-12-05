@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
 
-#include "logger.h"
+#include <nanogear/logger.h>
 
 #include <cstdio>
 #include <cstdlib>
