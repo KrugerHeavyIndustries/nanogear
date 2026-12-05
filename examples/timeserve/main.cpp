@@ -16,17 +16,17 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "application.h"
-#include "resource.h"
-#include "request.h"
-#include "response.h"
-#include "representation.h"
-#include "status.h"
-#include "router.h"
-#include <mongoose/mongoose_cpp.h>
+#include <nanogear/application.h>
+#include <nanogear/resource.h>
+#include <nanogear/request.h>
+#include <nanogear/response.h>
+#include <nanogear/representation.h>
+#include <nanogear/status.h>
+#include <nanogear/router.h>
+#include <nanogear/http/httpserver.h>
 
-#include "datetimeformat.h"
-#include "datetimeformatter.h"
+#include <nanogear/datetimeformat.h>
+#include <nanogear/datetimeformatter.h>
 
 using namespace nanogear;
 
@@ -56,7 +56,7 @@ public:
 
 int main(int argc, char** argv) {
     TimeserveApplication app(argc, argv);
-    app.setServer(HTTPServer_Create(8090));
+    app.setServer(nanogear::http::HttpServer_Create(8090));
     return app.exec();
 }
 

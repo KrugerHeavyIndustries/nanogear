@@ -16,14 +16,28 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "application.h"
-#include "resource.h"
-#include "request.h"
-#include "response.h"
-#include "representation.h"
-#include "status.h"
-#include "router.h"
-#include <mongoose/mongoose_cpp.h>
+/*
+ * A small two-resource site with logging and an optional worker pool.
+ * Usage: simple [port] [workerThreads]
+ *
+ * workerThreads defaults to 0: resource handlers run on the reactor thread.
+ *
+ * Logging is controlled with NANOGEAR_LOG, e.g.
+ *   NANOGEAR_LOG=debug ./simple
+ *   NANOGEAR_LOG='info,nanogear.http.access=off' ./simple
+ */
+
+#include <nanogear/application.h>
+#include <nanogear/resource.h>
+#include <nanogear/request.h>
+#include <nanogear/response.h>
+#include <nanogear/representation.h>
+#include <nanogear/status.h>
+#include <nanogear/router.h>
+#include <nanogear/logger.h>
+#include <nanogear/http/httpserver.h>
+
+#include <cstdlib>
 
 using namespace nanogear;
 
@@ -58,21 +72,22 @@ private:
 class SimpleApplication : public Application {
 public:
     SimpleApplication(int argc, char** argv) : Application(argc, argv) {}
-    
+
     virtual Resource* createRoot() {
+        static Logger& log = Log::get("simple.app");
+        NG_LOG_DEBUG(log, "building the resource tree for a request");
         Router* router = new Router();
-        RootResource* root = new RootResource();
-        SecondResource* secondResource = new SecondResource();
-        router->attach("/", root);
-        router->attach("/second", secondResource);
-        
+        router->attach("/", new RootResource());
+        router->attach("/second", new SecondResource());
         return router;
     }
 };
 
 int main(int argc, char** argv) {
+    int port = argc > 1 ? std::atoi(argv[1]) : 8080;
+    int workers = argc > 2 ? std::atoi(argv[2]) : 0;
+
     SimpleApplication app(argc, argv);
-    app.setServer(HTTPServer_Create());
+    app.setServer(http::HttpServer_Create(port, workers > 0 ? workers : 0));
     return app.exec();
 }
-

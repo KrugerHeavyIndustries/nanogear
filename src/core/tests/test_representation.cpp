@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include "representation.h"
+#include <nanogear/representation.h>
 
 TEST_CASE("Representation stores and retrieves text") {
     Representation rep;

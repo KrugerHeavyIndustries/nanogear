@@ -16,13 +16,13 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "application.h"
-#include "status.h"
-#include "response.h"
-#include "request.h"
-#include "resource.h"
-#include "representation.h"
-#include <mongoose/mongoose_cpp.h>
+#include <nanogear/application.h>
+#include <nanogear/status.h>
+#include <nanogear/response.h>
+#include <nanogear/request.h>
+#include <nanogear/resource.h>
+#include <nanogear/representation.h>
+#include <nanogear/http/httpserver.h>
 
 #include <iostream>
 #include <sstream>
@@ -97,7 +97,7 @@ public:
 
 int main(int argc, char** argv) {
     FormsApplication app(argc, argv);
-    app.setServer(HTTPServer_Create());
+    app.setServer(nanogear::http::HttpServer_Create());
     return app.exec();
 }
 
