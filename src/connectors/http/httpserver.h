@@ -97,6 +97,7 @@ namespace nanogear::http
       void onConnection(Socket client);
       void onClosed(std::uint64_t id);
       void closeAll();
+      void scheduleOverloadReport();
 
       ServerOptions m_options;
       Reactor m_reactor;
@@ -108,6 +109,8 @@ namespace nanogear::http
       std::unordered_map<std::uint64_t, std::unique_ptr<HttpConnection>> m_connections;
       std::uint64_t m_nextConnectionId = 1;
       bool m_closingAll = false;
+      Reactor::TimerId m_overloadTimer = 0;
+      std::uint64_t m_reportedRejections = 0;
    };
 
    /*! Factory mirroring the mongoose connector's HTTPServer_Create(). */

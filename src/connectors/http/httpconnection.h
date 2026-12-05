@@ -82,12 +82,19 @@ namespace nanogear::http
          bool keepAlive;
          int versionMinor;
          bool head;
+         // for the access log
+         std::string method;
+         std::string target;
+         std::string referer;
+         std::string userAgent;
+         std::chrono::steady_clock::time_point start;
       };
 
       void processInput();
       void dispatch(HttpRequest request);
       void onHandlerComplete(const RequestInfo& info, HttpResponse response);
       void queueResponse(const RequestInfo& info, HttpResponse response);
+      void logAccess(const RequestInfo& info, int status, std::size_t bytes) const;
       void queueError(int status, const std::string& message);
       bool sendPending(); //!< false if the connection was closed
       void flush();
@@ -103,6 +110,7 @@ namespace nanogear::http
       ConnectionOptions m_options;
       ClosedCallback m_onClosed;
       ThreadPool* m_pool;
+      std::string m_peer; //!< client address, for logging
 
       // Liveness token: workers hold a weak_ptr and the completion (which runs
       // on the reactor thread, as does our destructor) drops the response if

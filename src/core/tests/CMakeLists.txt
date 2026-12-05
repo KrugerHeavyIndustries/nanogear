@@ -2,6 +2,7 @@ if (${WITH_TESTS})
     add_executable(nanogear_tests
         test_representation.cpp
         test_clientinfo.cpp
+        test_logger.cpp
     )
 
     target_include_directories(nanogear_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)

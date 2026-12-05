@@ -24,13 +24,18 @@
 #include "router.h"
 #include "request.h"
 #include "response.h"
+#include "logger.h"
+
+namespace
+{
+    nanogear::Logger& routerLog = nanogear::Log::get("nanogear.router");
+}
 
 Router::~Router()
 {
     std::unordered_map<std::string, Resource*>::iterator it;
     for (it = m_routes.begin(); it != m_routes.end(); ++it) {
         if (it->second != NULL) {
-            //qDebug() << Q_FUNC_INFO << "Deleting resource attached to" << it.key();
             delete(it->second);
         }
     }
@@ -42,13 +47,13 @@ void Router::handleRequest(const Request& request, Response& response)
 
     if (m_routes.find(request.resourceRef()) != m_routes.end()) {
         // Direct match found, get the class pointer and make it handle the request
-        //qDebug() << Q_FUNC_INFO << "Found a direct match with requested path ("<< request.resourceRef() << ")";
+        NG_LOG_TRACE(routerLog, "route matched: {}", request.resourceRef());
         m_routes[request.resourceRef()]->handleRequest(request, response);
         found = true;
     }
 
     if (!found) {
-        //qDebug() << Q_FUNC_INFO << "Couldn't find any direct match (404)";
+        NG_LOG_DEBUG(routerLog, "no route for {} (404)", request.resourceRef());
         response.setStatus(Status::CLIENT_ERROR_NOT_FOUND);
         response.setRepresentation(&m_notFound);
     }
