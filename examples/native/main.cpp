@@ -63,7 +63,7 @@ public:
 
     virtual Resource* createRoot() {
         static nanogear::Logger& log = nanogear::Log::get("native.app");
-        NG_LOG_DEBUG(log) << "building the resource tree for a request";
+        NG_LOG_DEBUG(log, "building the resource tree for a request");
         Router* router = new Router();
         router->attach("/", new RootResource());
         router->attach("/second", new SecondResource());

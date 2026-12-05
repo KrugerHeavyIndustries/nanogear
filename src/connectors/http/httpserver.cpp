@@ -58,18 +58,16 @@ namespace nanogear::http
 #endif
 #endif
       listen();
-      NG_LOG_INFO(httpLog) << "listening on " << m_options.host << ':' << port() << " (" << m_reactor.backendName()
-                       << " backend, "
-                       << (m_pool ? std::to_string(m_pool->threadCount()) + " worker threads"
-                                  : std::string("handlers on the reactor thread"))
-                       << ')';
+      NG_LOG_INFO(httpLog, "listening on {}:{} ({} backend, {})", m_options.host, port(), m_reactor.backendName(),
+                  m_pool ? fmt::format("{} worker threads", m_pool->threadCount())
+                         : std::string("handlers on the reactor thread"));
       scheduleOverloadReport();
       m_reactor.run();
       if (m_overloadTimer) {
          m_reactor.cancelTimer(m_overloadTimer);
          m_overloadTimer = 0;
       }
-      NG_LOG_INFO(httpLog) << "stopping: closing " << m_connections.size() << " connection(s)";
+      NG_LOG_INFO(httpLog, "stopping: closing {} connection(s)", m_connections.size());
       closeAll();
    }
 
@@ -104,9 +102,8 @@ namespace nanogear::http
       m_overloadTimer = m_reactor.scheduleTimer(std::chrono::seconds(1), [this] {
          std::uint64_t total = m_pool->rejectedCount();
          if (total != m_reportedRejections) {
-            NG_LOG_WARN(httpLog) << "worker queue full: " << (total - m_reportedRejections)
-                                 << " request(s) answered 503 in the last second (" << m_pool->threadCount()
-                                 << " workers, at most " << m_options.maxQueuedRequests << " queued)";
+            NG_LOG_WARN(httpLog, "worker queue full: {} request(s) answered 503 in the last second ({} workers, at most {} queued)",
+                        total - m_reportedRejections, m_pool->threadCount(), m_options.maxQueuedRequests);
             m_reportedRejections = total;
          }
          scheduleOverloadReport();

@@ -467,6 +467,21 @@ namespace nanogear
       LogRegistry::instance().dispatch(record);
    }
 
+   void Logger::vlogf(LogLevel level, const char* file, int line, fmt::string_view format, fmt::format_args args) const
+   {
+      if (!enabled(level))
+         return;
+      fmt::memory_buffer buffer;
+      try {
+         fmt::vformat_to(fmt::appender(buffer), format, args);
+      } catch (const std::exception& e) {
+         // A bad runtime format string or a throwing formatter must not take the caller down.
+         buffer.clear();
+         fmt::format_to(fmt::appender(buffer), "[log format error: {}] {}", e.what(), format);
+      }
+      log(level, std::string_view(buffer.data(), buffer.size()), file, line);
+   }
+
    Logger& Log::get(std::string_view name) { return LogRegistry::instance().get(name); }
 
    void Log::setLevel(LogLevel level) { LogRegistry::instance().setRoot(level); }

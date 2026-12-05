@@ -17,10 +17,12 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+#include <fmt/format.h>
 
 /*!
  * \file logger.h
@@ -32,11 +34,16 @@
  *
  * \code
  *   static nanogear::Logger& log = nanogear::Log::get("myapp.orders");
- *   NG_LOG_INFO(log) << "created order " << id << " for " << customer;
+ *   NG_LOG_INFO(log, "created order {} for {}", id, customer);
+ *   log.warn("retrying {1} in {0}ms", delay, id);
  *
  *   nanogear::Log::configure("info,nanogear.http=debug,nanogear.http.access=off");
  *   nanogear::Log::addSink(std::make_shared<nanogear::FileSink>("/var/log/myapp.log"));
  * \endcode
+ *
+ * Messages are formatted with {fmt} (the same syntax as C++20 std::format), and
+ * format strings are checked at compile time. To log a type that only has an
+ * operator<<, include <fmt/ostream.h> and wrap the argument in fmt::streamed().
  *
  * Without configuration, Info and above go to stderr. The NANOGEAR_LOG
  * environment variable, if set, is applied (as by Log::configure()) the first
@@ -62,6 +69,9 @@ namespace nanogear
    const char* logLevelName(LogLevel level);
 
    inline std::ostream& operator<<(std::ostream& os, LogLevel level) { return os << logLevelName(level); }
+
+   /*! Lets {fmt} format a LogLevel as its name. */
+   inline const char* format_as(LogLevel level) { return logLevelName(level); }
 
    /*! Parse a level name, case-insensitively ("warning" is accepted too). */
    bool parseLogLevel(std::string_view name, LogLevel& level);
@@ -215,13 +225,30 @@ namespace nanogear
       /*! \return the effective level after applying the configured hierarchy */
       LogLevel level() const { return static_cast<LogLevel>(m_level.load(std::memory_order_relaxed)); }
 
+      /*! Log message as is (no formatting). */
       void log(LogLevel level, std::string_view message, const char* file = nullptr, int line = 0) const;
 
-      void trace(std::string_view m) const { if (enabled(LogLevel::Trace)) log(LogLevel::Trace, m); }
-      void debug(std::string_view m) const { if (enabled(LogLevel::Debug)) log(LogLevel::Debug, m); }
-      void info(std::string_view m) const  { if (enabled(LogLevel::Info))  log(LogLevel::Info, m); }
-      void warn(std::string_view m) const  { if (enabled(LogLevel::Warn))  log(LogLevel::Warn, m); }
-      void error(std::string_view m) const { if (enabled(LogLevel::Error)) log(LogLevel::Error, m); }
+      /*! Format with {fmt} and log. Formatting only happens when level is enabled. */
+      template <typename... Args>
+      void logf(LogLevel level, const char* file, int line, fmt::format_string<Args...> format, Args&&... args) const
+      {
+         if (enabled(level))
+            vlogf(level, file, line, format.get(), fmt::make_format_args(args...));
+      }
+
+      /*! Type-erased form of logf(). */
+      void vlogf(LogLevel level, const char* file, int line, fmt::string_view format, fmt::format_args args) const;
+
+      template <typename... Args>
+      void trace(fmt::format_string<Args...> f, Args&&... args) const { logf(LogLevel::Trace, nullptr, 0, f, std::forward<Args>(args)...); }
+      template <typename... Args>
+      void debug(fmt::format_string<Args...> f, Args&&... args) const { logf(LogLevel::Debug, nullptr, 0, f, std::forward<Args>(args)...); }
+      template <typename... Args>
+      void info(fmt::format_string<Args...> f, Args&&... args) const  { logf(LogLevel::Info, nullptr, 0, f, std::forward<Args>(args)...); }
+      template <typename... Args>
+      void warn(fmt::format_string<Args...> f, Args&&... args) const  { logf(LogLevel::Warn, nullptr, 0, f, std::forward<Args>(args)...); }
+      template <typename... Args>
+      void error(fmt::format_string<Args...> f, Args&&... args) const { logf(LogLevel::Error, nullptr, 0, f, std::forward<Args>(args)...); }
 
       Logger(const Logger&) = delete;
       Logger& operator=(const Logger&) = delete;
@@ -277,24 +304,6 @@ namespace nanogear
       /*! Restore the defaults: root Info, no per-logger levels, a single ConsoleSink. */
       static void reset();
    };
-
-   /*! Accumulates one streamed message; emitted on destruction. Used by the NG_LOG macros. */
-   class LogMessage
-   {
-   public:
-      LogMessage(const Logger& logger, LogLevel level, const char* file, int line) :
-         m_logger(logger), m_level(level), m_file(file), m_line(line) {}
-      ~LogMessage() { m_logger.log(m_level, m_stream.str(), m_file, m_line); }
-
-      std::ostream& stream() { return m_stream; }
-
-   private:
-      const Logger& m_logger;
-      LogLevel m_level;
-      const char* m_file;
-      int m_line;
-      std::ostringstream m_stream;
-   };
 }
 
 /*!
@@ -306,18 +315,19 @@ namespace nanogear
 #endif
 
 /*!
- * NG_LOG(logger, level) << ...; the streamed expressions are only evaluated
- * when the level is enabled.
+ * NG_LOG(logger, level, "format {}", args...); records the source location, and
+ * the arguments are only evaluated when the level is enabled.
  */
-#define NG_LOG(logger, level)                                                              \
-   if (static_cast<int>(level) < NANOGEAR_LOG_COMPILE_LEVEL || !(logger).enabled(level)) { \
-   } else                                                                                  \
-      ::nanogear::LogMessage((logger), (level), __FILE__, __LINE__).stream()
+#define NG_LOG(logger, level, ...)                                                                \
+   do {                                                                                           \
+      if (static_cast<int>(level) >= NANOGEAR_LOG_COMPILE_LEVEL && (logger).enabled(level))       \
+         (logger).logf((level), __FILE__, __LINE__, __VA_ARGS__);                                 \
+   } while (0)
 
-#define NG_LOG_TRACE(logger) NG_LOG(logger, ::nanogear::LogLevel::Trace)
-#define NG_LOG_DEBUG(logger) NG_LOG(logger, ::nanogear::LogLevel::Debug)
-#define NG_LOG_INFO(logger)  NG_LOG(logger, ::nanogear::LogLevel::Info)
-#define NG_LOG_WARN(logger)  NG_LOG(logger, ::nanogear::LogLevel::Warn)
-#define NG_LOG_ERROR(logger) NG_LOG(logger, ::nanogear::LogLevel::Error)
+#define NG_LOG_TRACE(logger, ...) NG_LOG(logger, ::nanogear::LogLevel::Trace, __VA_ARGS__)
+#define NG_LOG_DEBUG(logger, ...) NG_LOG(logger, ::nanogear::LogLevel::Debug, __VA_ARGS__)
+#define NG_LOG_INFO(logger, ...)  NG_LOG(logger, ::nanogear::LogLevel::Info, __VA_ARGS__)
+#define NG_LOG_WARN(logger, ...)  NG_LOG(logger, ::nanogear::LogLevel::Warn, __VA_ARGS__)
+#define NG_LOG_ERROR(logger, ...) NG_LOG(logger, ::nanogear::LogLevel::Error, __VA_ARGS__)
 
 #endif

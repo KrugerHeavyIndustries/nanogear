@@ -93,9 +93,9 @@ namespace nanogear::http
          try {
             task();
          } catch (const std::exception& e) {
-            NG_LOG_ERROR(httpLog) << "exception escaped worker task: " << e.what();
+            NG_LOG_ERROR(httpLog, "exception escaped worker task: {}", e.what());
          } catch (...) {
-            NG_LOG_ERROR(httpLog) << "non-standard exception escaped worker task";
+            NG_LOG_ERROR(httpLog, "non-standard exception escaped worker task");
          }
       }
    }

@@ -59,11 +59,11 @@ namespace nanogear::http
          try {
             return handler(request);
          } catch (const std::exception& e) {
-            NG_LOG_ERROR(httpLog) << "unhandled exception in request handler for " << request.method << ' '
-                              << request.target << ": " << e.what();
+            NG_LOG_ERROR(httpLog, "unhandled exception in request handler for {} {}: {}", request.method, request.target,
+                         e.what());
          } catch (...) {
-            NG_LOG_ERROR(httpLog) << "unhandled non-standard exception in request handler for " << request.method
-                              << ' ' << request.target;
+            NG_LOG_ERROR(httpLog, "unhandled non-standard exception in request handler for {} {}", request.method,
+                         request.target);
          }
          return HttpResponse(500, "Internal Server Error\n", "text/plain");
       }
@@ -84,7 +84,7 @@ namespace nanogear::http
    {
       m_reactor.registerHandler(this, m_interest);
       armTimer(m_options.idleTimeout);
-      NG_LOG_DEBUG(httpLog) << "connection " << m_fd << " opened from " << m_peer;
+      NG_LOG_DEBUG(httpLog, "connection {} opened from {}", m_fd, m_peer);
    }
 
    HttpConnection::~HttpConnection()
@@ -107,7 +107,7 @@ namespace nanogear::http
          m_timer = 0;
       }
       m_reactor.removeHandler(this); // must precede close(2)
-      NG_LOG_DEBUG(httpLog) << "connection " << m_fd << " from " << m_peer << " closed";
+      NG_LOG_DEBUG(httpLog, "connection {} from {} closed", m_fd, m_peer);
       m_socket.close();
       if (m_onClosed)
          m_onClosed(this);
@@ -195,8 +195,8 @@ namespace nanogear::http
             break;
          }
          if (r == HttpRequestParser::Result::Error) {
-            NG_LOG_DEBUG(httpLog) << "rejecting request from " << m_peer << ": " << m_parser.errorStatus() << ' '
-                              << m_parser.errorMessage();
+            NG_LOG_DEBUG(httpLog, "rejecting request from {}: {} {}", m_peer, m_parser.errorStatus(),
+                         m_parser.errorMessage());
             queueError(m_parser.errorStatus(), m_parser.errorMessage());
             break;
          }
@@ -308,15 +308,13 @@ namespace nanogear::http
       if (!accessLog.enabled(nanogear::LogLevel::Info))
          return;
       double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - info.start).count();
-      char duration[32];
-      std::snprintf(duration, sizeof(duration), "%.3fms", ms);
       auto quoted = [](const std::string& s) { return s.empty() ? std::string("\"-\"") : '"' + s + '"'; };
       std::string request = info.method.empty()
                                ? std::string("-")
                                : info.method + ' ' + info.target + " HTTP/1." + std::to_string(info.versionMinor);
       // Combined Log Format fields (minus the timestamp, which every record has) plus the duration.
-      NG_LOG_INFO(accessLog) << m_peer << " \"" << request << "\" " << status << ' ' << bytes << ' '
-                             << quoted(info.referer) << ' ' << quoted(info.userAgent) << ' ' << duration;
+      NG_LOG_INFO(accessLog, "{} \"{}\" {} {} {} {} {:.3f}ms", m_peer, request, status, bytes, quoted(info.referer),
+                  quoted(info.userAgent), ms);
    }
 
    void HttpConnection::queueError(int status, const std::string& message)

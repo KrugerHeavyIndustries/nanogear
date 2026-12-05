@@ -125,29 +125,60 @@ TEST_CASE("logger: configure() spec strings")
    CHECK(Log::get("cfg.a").level() == LogLevel::Trace);
 }
 
-TEST_CASE("logger: streamed arguments are not evaluated when disabled")
+TEST_CASE("logger: arguments are not evaluated when disabled")
 {
    Capture c;
    Logger& log = Log::get("test.lazy");
    int evaluated = 0;
    auto expensive = [&] { ++evaluated; return "value"; };
 
-   NG_LOG_DEBUG(log) << "computed " << expensive();
+   NG_LOG_DEBUG(log, "computed {}", expensive());
    CHECK(evaluated == 0);
    CHECK(c.sink->size() == 0);
 
-   NG_LOG_INFO(log) << "computed " << expensive();
+   NG_LOG_INFO(log, "computed {}", expensive());
    CHECK(evaluated == 1);
    CHECK(c.sink->contains("computed value"));
 
    // The macro is a single statement and safe in an unbraced if/else.
    bool flag = false;
    if (flag)
-      NG_LOG_INFO(log) << "not taken";
+      NG_LOG_INFO(log, "not taken");
    else
-      NG_LOG_INFO(log) << "else branch";
+      NG_LOG_INFO(log, "else branch");
    CHECK(c.sink->contains("else branch"));
    CHECK_FALSE(c.sink->contains("not taken"));
+}
+
+TEST_CASE("logger: positional formatting")
+{
+   Capture c;
+   Logger& log = Log::get("test.format");
+
+   NG_LOG_INFO(log, "{} + {} = {}", 1, 2, 3);
+   NG_LOG_INFO(log, "{1} before {0}", "second", "first");
+   NG_LOG_INFO(log, "{:>5}|{:.2f}|{:#x}|{}", "ab", 3.14159, 255, LogLevel::Warn);
+   log.warn("{} {}", "via", std::string("method"));
+   log.info("no arguments, {{braces}} escaped");
+
+   auto entries = c.sink->entries();
+   REQUIRE(entries.size() == 5);
+   CHECK(entries[0].message == "1 + 2 = 3");
+   CHECK(entries[1].message == "first before second");
+   CHECK(entries[2].message == "   ab|3.14|0xff|WARN");
+   CHECK(entries[3].message == "via method");
+   CHECK(entries[3].level == LogLevel::Warn);
+   CHECK(entries[4].message == "no arguments, {braces} escaped");
+}
+
+TEST_CASE("logger: a bad runtime format string is logged, not thrown")
+{
+   Capture c;
+   Logger& log = Log::get("test.format");
+   CHECK_NOTHROW(NG_LOG_INFO(log, fmt::runtime("missing {} {}"), 1));
+   REQUIRE(c.sink->size() == 1);
+   CHECK(c.sink->contains("log format error"));
+   CHECK(c.sink->contains("missing {} {}"));
 }
 
 TEST_CASE("logger: records carry level, name, location and thread")
@@ -164,8 +195,8 @@ TEST_CASE("logger: records carry level, name, location and thread")
 
    Logger& log = Log::get("test.record");
    int line = __LINE__ + 1;
-   NG_LOG_WARN(log) << "here";
-   std::thread([&] { NG_LOG_WARN(log) << "there"; }).join();
+   NG_LOG_WARN(log, "here");
+   std::thread([&] { NG_LOG_WARN(log, "there"); }).join();
 
    REQUIRE(seen.size() == 2);
    CHECK(seen[0].level == LogLevel::Warn);
@@ -260,7 +291,7 @@ TEST_CASE("logger: concurrent logging delivers every record intact")
    for (int t = 0; t < kThreads; ++t)
       threads.emplace_back([&, t] {
          for (int i = 0; i < kMessages; ++i)
-            NG_LOG_INFO(log) << "thread " << t << " message " << i;
+            NG_LOG_INFO(log, "thread {} message {}", t, i);
       });
    for (auto& th : threads)
       th.join();
@@ -282,7 +313,7 @@ TEST_CASE("logger: reconfiguring while other threads log")
       loggers.emplace_back([&, t] {
          Logger& log = Log::get("race." + std::to_string(t));
          while (!stop)
-            NG_LOG_DEBUG(log) << "tick";
+            NG_LOG_DEBUG(log, "tick");
       });
    for (int i = 0; i < 200; ++i) {
       Log::configure(i % 2 ? "race=debug" : "race=info");

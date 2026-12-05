@@ -13,6 +13,25 @@ option(WITH_TESTS "WITH_TESTS" ON)
 
 find_package(Libmagic REQUIRED)
 
+#
+# {fmt}: positional formatting for logging. Use an installed copy if there is
+# one, otherwise fetch it.
+#
+find_package(fmt 10 QUIET)
+if (NOT fmt_FOUND)
+    message(STATUS "fmt not found, fetching it")
+    include(FetchContent)
+    FetchContent_Declare(
+        fmt
+        GIT_REPOSITORY https://github.com/fmtlib/fmt.git
+        GIT_TAG 12.2.0
+    )
+    set(FMT_INSTALL ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(fmt)
+    # Linked into the shared Nanogear library.
+    set_target_properties(fmt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif (NOT fmt_FOUND)
+
 if (${WITH_TESTS})
     include(FetchContent)
     FetchContent_Declare(

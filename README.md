@@ -18,6 +18,9 @@ Quickstart
 
 After cloning the repository make a parallel build directory 
 
+Nanogear depends on libmagic and [{fmt}](https://fmt.dev) (10 or later). An installed fmt is used if found
+(e.g. `brew install fmt`); otherwise CMake fetches it.
+
 ### Macintosh 
 
 #### With Unix Makefiles
@@ -96,14 +99,19 @@ Wraps the bundled mongoose C library: `#include <mongoose/mongoose_cpp.h>` and `
 Logging
 ------
 
-Nanogear has built-in, dependency-free logging (`#include <logger.h>`), used by the framework itself and available to applications.
+Nanogear has built-in logging (`#include <logger.h>`), used by the framework itself and available to applications.
+Messages use [{fmt}](https://fmt.dev) positional formatting, the same syntax as C++20 `std::format`, and format strings
+are checked at compile time.
 
 ```cpp
 static nanogear::Logger& log = nanogear::Log::get("myapp.orders");
 
-NG_LOG_INFO(log) << "created order " << id << " for " << customer;
-NG_LOG_DEBUG(log) << "payload: " << dump(order);   // not evaluated unless debug is enabled for myapp.orders
+NG_LOG_INFO(log, "created order {} for {}", id, customer);
+NG_LOG_DEBUG(log, "payload: {}", dump(order));     // not evaluated unless debug is enabled for myapp.orders
+log.warn("retrying {1} in {0}ms", delayMs, id);   // no source location, otherwise the same
 ```
+
+To log a type that only has an `operator<<`, include `<fmt/ostream.h>` and pass `fmt::streamed(value)`.
 
 Output looks like:
 

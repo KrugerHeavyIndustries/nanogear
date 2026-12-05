@@ -33,7 +33,7 @@ include_directories(Nanogear ${Libmagic_INCLUDE_DIR})
 
 find_package(Threads REQUIRED)
 target_link_libraries(Nanogear PRIVATE ${Libmagic_LIBRARY})
-target_link_libraries(Nanogear PUBLIC Threads::Threads)
+target_link_libraries(Nanogear PUBLIC Threads::Threads fmt::fmt)
 
 # Install the library
 install(TARGETS Nanogear

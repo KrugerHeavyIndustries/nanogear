@@ -51,7 +51,7 @@ namespace nanogear::http
                return;
             if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
                // Level-triggered readiness would spin: pause accepting for a bit.
-               NG_LOG_ERROR(httpLog) << "accept: " << std::strerror(errno) << " (pausing new connections for 100ms)";
+               NG_LOG_ERROR(httpLog, "accept: {} (pausing new connections for 100ms)", std::strerror(errno));
                m_reactor.modifyHandler(this, NoEvent);
                m_resumeTimer = m_reactor.scheduleTimer(std::chrono::milliseconds(100), [this] {
                   m_resumeTimer = 0;
@@ -59,7 +59,7 @@ namespace nanogear::http
                });
                return;
             }
-            NG_LOG_ERROR(httpLog) << "accept: " << std::strerror(errno);
+            NG_LOG_ERROR(httpLog, "accept: {}", std::strerror(errno));
             return;
          }
 

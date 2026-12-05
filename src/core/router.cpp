@@ -47,13 +47,13 @@ void Router::handleRequest(const Request& request, Response& response)
 
     if (m_routes.find(request.resourceRef()) != m_routes.end()) {
         // Direct match found, get the class pointer and make it handle the request
-        NG_LOG_TRACE(routerLog) << "route matched: " << request.resourceRef();
+        NG_LOG_TRACE(routerLog, "route matched: {}", request.resourceRef());
         m_routes[request.resourceRef()]->handleRequest(request, response);
         found = true;
     }
 
     if (!found) {
-        NG_LOG_DEBUG(routerLog) << "no route for " << request.resourceRef() << " (404)";
+        NG_LOG_DEBUG(routerLog, "no route for {} (404)", request.resourceRef());
         response.setStatus(Status::CLIENT_ERROR_NOT_FOUND);
         response.setRepresentation(&m_notFound);
     }

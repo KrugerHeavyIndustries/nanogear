@@ -72,10 +72,10 @@ namespace nanogear
         nc = mg_bind_opt(&mgr, http_port, eventHandler, bind_opts);
         static nanogear::Logger& log = nanogear::Log::get("nanogear.mongoose");
         if (nc == NULL) {
-            NG_LOG_ERROR(log) << "failed to bind port " << http_port << ": " << (err_str ? err_str : "unknown error");
+            NG_LOG_ERROR(log, "failed to bind port {}: {}", http_port, err_str ? err_str : "unknown error");
             return;
         }
-        NG_LOG_INFO(log) << "listening on port " << http_port << " (mongoose)";
+        NG_LOG_INFO(log, "listening on port {} (mongoose)", http_port);
         mg_set_protocol_http_websocket(nc);
         for (;;) {
             mg_mgr_poll(&mgr, SERVER_POLL_MILLISECONDS);
