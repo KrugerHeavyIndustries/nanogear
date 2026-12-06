@@ -96,28 +96,38 @@ public:
     { return m_indexAllowed; }
 
     /*!
-     * \return a modifiable QHash mapping file extensions to MIME types
+     * Extra or overriding MIME types, keyed by lower case file extension
+     * without the dot (e.g. "wasm" -> "application/wasm"). These take
+     * precedence over the built-in table.
+     * \return a modifiable map of file extensions to MIME types
      */
 	std::unordered_map<std::string, std::string>& mimeMappings()
     { return m_mimeMappings; }
 
+    /*!
+     * \return the MIME type served for fileName, chosen by its extension:
+     * mimeMappings() first, then a built-in table of common web types, then
+     * "application/octet-stream"
+     */
+    std::string mimeTypeFor(const std::string& fileName) const;
+
 protected:
     /*!
-     * Handle GET request. If a file is requested do a MIME type lookup using
-     * libmagic. If a directory is requested first look for an index file and
-     * show it (if available) otherwise show a directory listing if allowed
-     * or send a 403 when this resource is not allowed to send directory
-     * listings.
+     * Handle GET request. A file is sent with a MIME type chosen by
+     * mimeTypeFor(). A directory is answered with its index file if there is
+     * one, otherwise a directory listing if allowed, or 403 if not. Paths that
+     * don't exist, contain "..", or resolve (e.g. through a symlink) outside
+     * the root are answered with 404.
      */
     virtual void handleGet(const Request& request, Response& response);
 
 private:
     /*!
      * Internal method used to send a file back to the client
-     * \param pathInfo A QFileInfo reference of the requested file
+     * \param file The requested file, already checked to be within the root
      * \param response A reference to the Response object passed to handleGet
      */
-    void representFile(const nanogear::File& pathInfo, Response& response);
+    void representFile(const nanogear::File& file, Response& response);
    
     std::string xhtmlRepresentation(const std::string& title, const std::string& tableBody);
 
@@ -127,6 +137,7 @@ private:
 	 std::unordered_map<std::string, std::string> m_mimeMappings;
 
     Representation m_notAllowed;
+    Representation m_notFound;
     Representation m_directoryIndex;
     Representation m_rawFile;
 };

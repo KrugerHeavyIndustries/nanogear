@@ -37,10 +37,8 @@ target_include_directories(nanogear_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
-target_include_directories(nanogear_core PRIVATE ${Libmagic_INCLUDE_DIR})
 
 find_package(Threads REQUIRED)
-target_link_libraries(nanogear_core PRIVATE ${Libmagic_LIBRARY})
 target_link_libraries(nanogear_core PUBLIC Threads::Threads fmt::fmt)
 
 install(TARGETS nanogear_core EXPORT NanogearTargets
