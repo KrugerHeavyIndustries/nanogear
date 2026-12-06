@@ -18,7 +18,7 @@ Quickstart
 
 After cloning the repository make a parallel build directory 
 
-Nanogear depends on libmagic and [{fmt}](https://fmt.dev) (10 or later). An installed fmt is used if found
+Nanogear's only dependency is [{fmt}](https://fmt.dev) (10 or later). An installed fmt is used if found
 (e.g. `brew install fmt`); otherwise CMake fetches it.
 
 ### Macintosh 

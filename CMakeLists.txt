@@ -12,8 +12,6 @@ message(STATUS "This is Nanogear ${NANOGEAR_MAJOR}.${NANOGEAR_MINOR}.${NANOGEAR_
 option(WITH_EXAMPLES "WITH_EXAMPLES" OFF)
 option(WITH_TESTS "WITH_TESTS" ON)
 
-find_package(Libmagic REQUIRED)
-
 #
 # {fmt}: positional formatting for logging. Use an installed copy if there is
 # one, otherwise fetch it.

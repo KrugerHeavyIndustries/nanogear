@@ -23,9 +23,14 @@
 
 #include <nanogear/directoryresource.h>
 
-#include <magic.h>
+#include <algorithm>
+#include <cctype>
+#include <climits>
+#include <cstdlib>
+#include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include <vector>
 
 #include <nanogear/request.h>
 #include <nanogear/response.h>
@@ -43,6 +48,103 @@ using std::string;
 using nanogear::DateTimeFormat;
 using nanogear::DateTimeFormatter;
 
+namespace
+{
+    /*! Common web content, keyed by lower case extension. */
+    const std::unordered_map<string, string>& builtinMimeTypes()
+    {
+        static const std::unordered_map<string, string> types = {
+            {"html", "text/html"}, {"htm", "text/html"}, {"xhtml", "application/xhtml+xml"},
+            {"css", "text/css"}, {"js", "text/javascript"}, {"mjs", "text/javascript"},
+            {"json", "application/json"}, {"map", "application/json"}, {"xml", "application/xml"},
+            {"txt", "text/plain"}, {"md", "text/markdown"}, {"csv", "text/csv"},
+            {"png", "image/png"}, {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"}, {"gif", "image/gif"},
+            {"webp", "image/webp"}, {"avif", "image/avif"}, {"svg", "image/svg+xml"}, {"ico", "image/x-icon"},
+            {"woff", "font/woff"}, {"woff2", "font/woff2"}, {"ttf", "font/ttf"}, {"otf", "font/otf"},
+            {"mp3", "audio/mpeg"}, {"ogg", "audio/ogg"}, {"wav", "audio/wav"},
+            {"mp4", "video/mp4"}, {"webm", "video/webm"},
+            {"pdf", "application/pdf"}, {"zip", "application/zip"}, {"gz", "application/gzip"},
+            {"wasm", "application/wasm"},
+        };
+        return types;
+    }
+
+    string toLower(string s)
+    {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+        return s;
+    }
+
+    string htmlEscape(const string& s)
+    {
+        string out;
+        out.reserve(s.size());
+        for (char c : s) {
+            switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&#39;"; break;
+            default: out += c;
+            }
+        }
+        return out;
+    }
+
+    /*! Percent-encode one path segment for use in a URL. */
+    string urlEncodeSegment(const string& s)
+    {
+        static const char hex[] = "0123456789ABCDEF";
+        string out;
+        for (unsigned char c : s) {
+            if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                out += static_cast<char>(c);
+            } else {
+                out += '%';
+                out += hex[c >> 4];
+                out += hex[c & 0xF];
+            }
+        }
+        return out;
+    }
+
+    /*! Canonical absolute path with symlinks resolved, or empty if it doesn't exist. */
+    string realPath(const string& path)
+    {
+        char resolved[PATH_MAX];
+        return ::realpath(path.c_str(), resolved) ? string(resolved) : string();
+    }
+
+    /*! \return true if path is root or below it (both canonical) */
+    bool isWithin(const string& root, const string& path)
+    {
+        if (path.compare(0, root.size(), root) != 0)
+            return false;
+        return path.size() == root.size() || root == "/" || path[root.size()] == '/';
+    }
+
+    /*!
+     * Split a decoded request path into segments, dropping empty and "."
+     * segments. \return false for a path that must not reach the filesystem.
+     */
+    bool splitRequestPath(const string& ref, std::vector<string>& segments)
+    {
+        if (ref.find('\0') != string::npos)
+            return false;
+        std::istringstream in(ref);
+        string segment;
+        while (std::getline(in, segment, '/')) {
+            if (segment.empty() || segment == ".")
+                continue;
+            if (segment == "..")
+                return false;
+            segments.push_back(segment);
+        }
+        return true;
+    }
+}
+
 DirectoryResource::DirectoryResource(const string& root)
 :  m_root(root),
    m_indexAllowed(true)
@@ -51,94 +153,126 @@ DirectoryResource::DirectoryResource(const string& root)
                          "<h1>Forbidden</h1>"
                          "<p>Unable to display this resource</p>"
                          "</body>");
+    m_notFound.setHtml("<html><head><title>404 Not Found</title></head><body>"
+                       "<h1>Not Found</h1>"
+                       "<p>The requested resource does not exist</p>"
+                       "</body>");
+}
+
+std::string DirectoryResource::mimeTypeFor(const std::string& fileName) const
+{
+    string extension = toLower(Path(fileName).getExtension());
+    if (extension.empty())
+        return "application/octet-stream";
+
+    auto custom = m_mimeMappings.find(extension);
+    if (custom != m_mimeMappings.end())
+        return custom->second;
+
+    auto builtin = builtinMimeTypes().find(extension);
+    if (builtin != builtinMimeTypes().end())
+        return builtin->second;
+
+    return "application/octet-stream";
 }
 
 void DirectoryResource::handleGet(const Request& request, Response& response)
 {
-    Path path = Path::forDirectory(m_root);
-    File pathInfo(path.absolute().toString() + request.resourceRef());
+    // Everything outside the root is reported as missing, so its existence isn't revealed.
+    auto notFound = [&] {
+        response.setStatus(Status::CLIENT_ERROR_NOT_FOUND);
+        response.setRepresentation(&m_notFound);
+    };
 
-    if (pathInfo.exists()) {
-        if (pathInfo.isDirectory()) {
-         File indexFileInfo(pathInfo.path() + m_indexName);
-            if (indexFileInfo.exists() && indexFileInfo.isFile()) {
-                representFile(indexFileInfo, response);
-            } else if (m_indexAllowed) {
-                // Return an HTML representation of this directory
+    std::vector<string> segments;
+    string root = realPath(m_root);
+    if (root.empty() || !splitRequestPath(request.resourceRef(), segments))
+        return notFound();
 
-                string htmlTableEntries;
-                std::vector<File> files;
-                pathInfo.list(files);
-               
-                std::vector<File>::iterator dirFile = files.begin();
-                for (; dirFile != files.end(); ++dirFile) {
-                   string fileType("File");
-                   string dirIdentifier("");
-                   string size = std::to_string(dirFile->getSize());
-                   
-                   if (dirFile->isDirectory()) {
-                      fileType = "Directory";
-                      dirIdentifier = "/";
-                      size = "-";
-                   }
-                   
-                   string arg1 = pathInfo.path() + "/" + dirFile->path();
-                   string arg2 = Path(dirFile->path()).getFileName();
-                   string arg3 = dirIdentifier;
+    string target = root;
+    for (const string& segment : segments)
+        target += "/" + segment;
 
-                   htmlTableEntries.append("<tr>");
-                   htmlTableEntries.append("<td class=\"n\"><a href=\"" + arg1 + "\">" + arg2 + "</a>" + arg3 + "</td>");
-                   htmlTableEntries.append("<td class=\"m\">" + DateTimeFormatter::format(dirFile->getLastModified(), DateTimeFormat::ISO8601_FORMAT) + "</td>");
-                   htmlTableEntries.append("<td class=\"s\">" + size + "</td>");
-                   htmlTableEntries.append("<td class=\"t\">" + fileType + "</td>");
-                   htmlTableEntries.append("</tr>\n");
-                }
+    // realpath() also resolves symlinks, so one pointing out of the root is caught here.
+    string resolved = realPath(target);
+    if (resolved.empty() || !isWithin(root, resolved))
+        return notFound();
 
-                m_directoryIndex.setXhtml(xhtmlRepresentation(pathInfo.path(), htmlTableEntries));
+    File pathInfo(resolved);
+    if (pathInfo.isFile())
+        return representFile(pathInfo, response);
+    if (!pathInfo.isDirectory())
+        return notFound();
 
-                response.setStatus(Status::SUCCESS_OK);
-                response.setRepresentation(&m_directoryIndex);
-            } else {
-                response.setStatus(Status::CLIENT_ERROR_FORBIDDEN);
-                response.setRepresentation(&m_notAllowed);
-            }
-        } else {
-            // Send a file back to the client
-            representFile(pathInfo, response);
-        }
+    if (!m_indexName.empty()) {
+        string index = realPath(resolved + "/" + m_indexName);
+        if (!index.empty() && isWithin(root, index) && File(index).isFile())
+            return representFile(File(index), response);
     }
+
+    if (!m_indexAllowed) {
+        response.setStatus(Status::CLIENT_ERROR_FORBIDDEN);
+        response.setRepresentation(&m_notAllowed);
+        return;
+    }
+
+    // Links are built from the request path, never from filesystem paths.
+    string urlPath = "/";
+    for (const string& segment : segments)
+        urlPath += urlEncodeSegment(segment) + "/";
+    string displayPath = "/";
+    for (const string& segment : segments)
+        displayPath += segment + "/";
+
+    std::vector<File> files;
+    pathInfo.list(files);
+    std::sort(files.begin(), files.end(),
+              [](const File& a, const File& b) { return a.path() < b.path(); });
+
+    string htmlTableEntries;
+    for (const File& entry : files) {
+        string row;
+        try {
+            string name = Path(entry.path()).getFileName();
+            bool isDirectory = entry.isDirectory();
+            string size = isDirectory ? string("-") : std::to_string(entry.getSize());
+            string modified = DateTimeFormatter::format(entry.getLastModified(), DateTimeFormat::ISO8601_FORMAT);
+            string suffix = isDirectory ? "/" : "";
+
+            row = "<tr>"
+                  "<td class=\"n\"><a href=\"" + htmlEscape(urlPath + urlEncodeSegment(name) + suffix) + "\">"
+                  + htmlEscape(name) + "</a>" + suffix + "</td>"
+                  "<td class=\"m\">" + modified + "</td>"
+                  "<td class=\"s\">" + size + "</td>"
+                  "<td class=\"t\">" + (isDirectory ? "Directory" : "File") + "</td>"
+                  "</tr>\n";
+        } catch (...) {
+            continue; // e.g. a broken symlink: leave it out rather than fail the listing
+        }
+        htmlTableEntries += row;
+    }
+
+    m_directoryIndex.setXhtml(xhtmlRepresentation(htmlEscape(displayPath), htmlTableEntries));
+
+    response.setStatus(Status::SUCCESS_OK);
+    response.setRepresentation(&m_directoryIndex);
 }
 
 void DirectoryResource::representFile(const File& file, Response& response)
 {
-    // Try with libmagic first, it has a fairly complete default database. When an error
-    // occurs, mimeType will be empty
-    //! \todo: Handle libmagic errors
-    //! \todo: Create a thin layer over libmagic?
-    magic_t magicCookie = magic_open(MAGIC_MIME_TYPE | MAGIC_SYMLINK | MAGIC_ERROR);
-    magic_load(magicCookie, NULL);
-	 string mimeType(magic_file(magicCookie, file.path().c_str()));
-    magic_close(magicCookie);
-
-    // If libmagic faild to find the MIME type, we query for custom-mapped extensions
-    // if none is found we return a generic "application/octet-stream" MIME type
-
-    if (mimeType.empty()) {
-       nanogear::Path pathInfo(file.path());
-        string customMapping(m_mimeMappings.find(pathInfo.getExtension())->first);
-        if (!customMapping.empty())
-            mimeType = customMapping;
-        else
-            mimeType = "application/octet-stream";
+    std::ifstream in(file.path(), std::ios::binary);
+    if (!in) {
+        response.setStatus(Status::CLIENT_ERROR_FORBIDDEN);
+        response.setRepresentation(&m_notAllowed);
+        return;
     }
 
-    //! \note: Awful
-    //QFile file(pathInfo.absoluteFilePath());
+    ByteArray data(static_cast<std::size_t>(file.getSize()));
+    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    data.resize(static_cast<std::size_t>(in.gcount()));
 
-    //file.open(QIODevice::ReadOnly);
-    //QByteArray array = file.readAll();
-    //m_rawFile.setData(mimeType.c_str(), ByteArray(array.begin(), array.end()));
-    //file.close();
+    // A fresh Representation: setData() never replaces an existing format.
+    m_rawFile = Representation(data, MimeType(mimeTypeFor(file.path())));
 
     response.setStatus(Status::SUCCESS_OK);
     response.setRepresentation(&m_rawFile);
@@ -153,7 +287,7 @@ std::string DirectoryResource::xhtmlRepresentation(const std::string &title, con
    "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">"
    "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\">"
    "<head>"
-   "<title>Index of" << title << "</title>"
+   "<title>Index of " << title << "</title>"
    "<style type=\"text/css\">"
    "a, a:active {text-decoration: none; color: blue;}"
    "a:visited {color: #48468F;}"
